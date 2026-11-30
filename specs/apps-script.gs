@@ -434,7 +434,8 @@ function ostatkiRows_() {
       if (blank(r)) return;
       if (isHead(r)) {
         const t = r[0].trim(), nx = nextNonBlank(i);
-        if (/^\|?-{2,}/.test(t) || (nx && isHead(nx))) { sup = t.replace(/^\|?-+\s*|\s*-+\|?\s*$/g, '').trim() || t; head = ''; return; }
+        if (/^(анна|ольга|юлия)$/i.test(t) && head) return; /* блок менеджера внутри спецификации */
+        if (/^\|?-{2,}/.test(t) || (nx && isHead(nx) && !/^(анна|ольга|юлия)$/i.test(String(nx[0]).trim()))) { sup = t.replace(/^\|?-+\s*|\s*-+\|?\s*$/g, '').trim() || t; head = ''; return; }
         head = t; return;
       }
       if (!head) return;
