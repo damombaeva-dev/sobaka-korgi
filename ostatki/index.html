@@ -228,7 +228,7 @@ function parseId(s){s=String(s||"").trim();const m=s.match(/\/d\/([a-zA-Z0-9_-]{
 const MGR_BLOCK=/^(анна|ольга|юлия)$/i;
 const DEFAULT_SHEET="18f2ag6IcCpKuBrG67i9qDSIGqBbz7B8UwWpDvYFDvNg"; // Google Таблица (запасной источник)
 const YANDEX_LINK=""; // публичная ссылка на файл на Яндекс Диске; если указана — сайт читает файл оттуда
-let SHEET=DEFAULT_SHEET,forcedSheet=false;
+let SHEET=DEFAULT_SHEET,forcedSheet=false,useCopy=false;
 (function(){const h=new URLSearchParams(location.hash.slice(1));const id=parseId(h.get("id"));if(id){SHEET=id;forcedSheet=true;history.replaceState(null,"",location.pathname+location.search)}})();
 
 /* состояние */
@@ -322,15 +322,27 @@ async function load(manual){
       if(!m.ok)throw new Error("yandex "+m.status);
       url=(await m.json()).href;
     }
-    const r=await fetch(url,{cache:"no-store",credentials:"omit"});
-    if(!r.ok)throw new Error("HTTP "+r.status);
-    const buf=await r.arrayBuffer();
-    const head=new Uint8Array(buf.slice(0,2));
-    if(head[0]!==0x50||head[1]!==0x4b)throw new Error("not-xlsx");
-    const wb=XLSX.read(buf,{type:"array",cellDates:true});
+    const get=async(u,ms)=>{
+      const ac=new AbortController();const to=setTimeout(()=>ac.abort(),ms);
+      try{
+        const r=await fetch(u,{cache:"no-store",credentials:"omit",signal:ac.signal});
+        if(!r.ok)throw new Error("HTTP "+r.status);
+        const buf=await r.arrayBuffer();
+        const head=new Uint8Array(buf.slice(0,2));
+        if(head[0]!==0x50||head[1]!==0x4b)throw new Error("not-xlsx");
+        return {buf,mod:r.headers.get("last-modified")};
+      }finally{clearTimeout(to)}
+    };
+    // 1) Google напрямую; 2) если Google недоступен (например, у сотрудников в Казахстане) — копия на этом же сайте
+    let got,copy=false;
+    if(!useCopy){try{got=await get(url,12000)}catch(e){console.warn("google",e);useCopy=true}}
+    if(!got){got=await get("data.xlsx?t="+Date.now(),20000);copy=true}
+    const wb=XLSX.read(got.buf,{type:"array",cellDates:true});
     apply(build(wb));
     lastOk=new Date();
-    setStatus("ok","Обновлено "+lastOk.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));
+    const hm=d=>d.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"});
+    if(copy){const m=got.mod?new Date(got.mod):null;setStatus("ok","Копия"+(m&&!isNaN(m)?" от "+m.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"})+" "+hm(m):"")+" · обновляется каждые 5 мин")}
+    else setStatus("ok","Обновлено "+lastOk.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",second:"2-digit"}));
   }catch(e){
     console.warn(e);
     if(!DATA)showSetup("Не получилось открыть таблицу. Проверьте интернет. Если не помогает: в Google Таблице должен быть доступ «Все, у кого есть ссылка — Читатель».");
