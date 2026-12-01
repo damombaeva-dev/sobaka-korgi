@@ -1,0 +1,41 @@
+name: Копия остатков
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ostatki-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Скачать Google Таблицу
+        run: |
+          curl -sSfL --retry 3 -o /tmp/new.xlsx "https://docs.google.com/spreadsheets/d/18f2ag6IcCpKuBrG67i9qDSIGqBbz7B8UwWpDvYFDvNg/export?format=xlsx"
+          head -c 2 /tmp/new.xlsx | grep -q PK
+          # сравниваем содержимое листов, а не байты (Google каждый раз пересобирает файл)
+          python3 - <<'PY'
+          import zipfile,hashlib,os,sys
+          def sig(p):
+              if not os.path.exists(p): return None
+              z=zipfile.ZipFile(p);h=hashlib.sha1()
+              for n in sorted(z.namelist()):
+                  if n.startswith('xl/worksheets/') or n=='xl/sharedStrings.xml' or n=='xl/workbook.xml': h.update(n.encode());h.update(z.read(n))
+              return h.hexdigest()
+          a,b=sig('ostatki/data.xlsx'),sig('/tmp/new.xlsx')
+          open(os.environ['GITHUB_ENV'],'a').write('CHANGED=%s\n'%('1' if a!=b else '0'))
+          PY
+      - name: Сохранить копию
+        if: env.CHANGED == '1'
+        run: |
+          cp /tmp/new.xlsx ostatki/data.xlsx
+          git config user.name "ostatki-bot"
+          git config user.email "ostatki-bot@users.noreply.github.com"
+          git add ostatki/data.xlsx
+          git commit -m "Остатки: копия таблицы $(TZ=Europe/Moscow date '+%d.%m %H:%M')"
+          git pull --rebase -q
+          git push
