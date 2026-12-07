@@ -33,13 +33,17 @@ td.mon{font-weight:600;color:var(--navy);white-space:nowrap;background:color-mix
 td.num{text-align:right;white-space:nowrap}td.rate{font-weight:600;white-space:nowrap}
 .car{display:inline-block;background:var(--chip);border-radius:6px;padding:1px 6px;font-size:12px}
 .tw{overflow:auto}
+.mx{table-layout:auto}.mx td{min-width:104px}.mx th:first-child,.mx td.k{position:sticky;left:0;z-index:1}.mx td.k{background:var(--surface)}.mx td.k{min-width:190px;font-weight:600}.mx td.k small{display:block;font-weight:400;color:var(--muted)}
+.q{display:block;margin:0 0 5px;line-height:1.25}.q b{font-weight:700}.q i{display:block;font-style:normal;color:var(--muted);font-size:11px}
+.q.no{color:var(--muted)}td.e{color:var(--line);text-align:center}
+.det{padding:8px 16px 12px}.det summary{cursor:pointer;color:var(--navy);font-size:13px}
 footer{color:var(--muted);font-size:12px;text-align:center;margin-top:20px}
 </style>
 </head>
 <body>
 <header>
 <h1>Ставки доставки по адресам выгрузки</h1>
-<p>Все расчёты из рабочего чата «Стоимость доставки» с 1 мая по 4 декабря 2026, сгруппированы по адресу, куда везём. Ставки в тыс ₽, как давали в чате: «43/47» = от 43 до 47. · <a href="stavki-dostavki-2026.xlsx" download>Скачать Excel</a> · <a href="../">← Сводка цен</a></p>
+<p>Все расчёты из рабочего чата «Стоимость доставки» с 1 мая по 4 декабря 2026, сгруппированы по адресу, куда везём. В каждом адресе: строки — откуда и какой вес, столбцы — месяцы, в ячейках все ставки, которые давали, с ТК и датой («машина» = отдельная машина, ТК не названа; * = есть комментарий, он в подсказке и в списке ниже). Ставки в тыс ₽, как давали в чате: «43/47» = от 43 до 47. · <a href="stavki-dostavki-2026.xlsx" download>Скачать Excel</a> · <a href="../">← Сводка цен</a></p>
 </header>
 <main>
 <details class="sum"><summary>Общие выводы по всем адресам</summary><ul id="notes"></ul></details>
@@ -66,19 +70,16 @@ const ord=r=>r.m*100+ +r.d.slice(0,2);
 $('#notes').innerHTML=NOTES.map(n=>`<li>${esc(n)}</li>`).join('');
 const G={};DATA.forEach(r=>(G[r.addr]=G[r.addr]||[]).push(r));
 const ORG=[...new Set(DATA.map(r=>r.org))].sort();ORG.forEach(o=>$('#fo').insertAdjacentHTML('beforeend',`<option>${esc(o)}</option>`));
-function timeline(rows){ // most frequent weight → month ranges
- const c={};rows.forEach(r=>{if(r.lo!=null)c[r.kg]=(c[r.kg]||0)+1});
- const kg=Object.entries(c).sort((a,b)=>b[1]-a[1])[0];if(!kg)return '';
- const w=+kg[0];const by={};rows.filter(r=>r.kg==w&&r.lo!=null).forEach(r=>{const b=by[r.m]=by[r.m]||{lo:1e9,hi:0};b.lo=Math.min(b.lo,r.lo);b.hi=Math.max(b.hi,r.hi||r.lo)});
- const ms=Object.keys(by).map(Number).sort((a,b)=>a-b);if(ms.length<2)return '';
- const first=by[ms[0]].lo;
- return `<div class="tl"><span class="m">Вес ${kgf(w)}, ставки по месяцам (от–до):</span>`+ms.map(m=>`<span class="m ${by[m].lo>=first*1.15?'up':''}">${MON[m]}: <b>${nf(by[m].lo)}${by[m].hi>by[m].lo?'–'+nf(by[m].hi):''}</b></span>`).join('')+'</div>';
-}
+const SH={'Подбор машины (ТК не названа)':'машина','Обычная ТК (сборный груз)':'сборный груз','Дима Кирюхин (газель СПб)':'Дима (газель)'};
+function q(r){return `<span class="q${r.lo==null?' no':''}" title="${esc(r.d+' · '+r.mgr+' · '+(r.car||'')+(r.note?' · '+r.note:''))}"><b>${rate(r)}</b><i>${esc(SH[r.car]||r.car||'—')} · ${r.d}${r.note?' *':''}</i></span>`}
 function card(addr,rows){
  rows=[...rows].sort((a,b)=>ord(a)-ord(b));
- const months=[...new Set(rows.map(r=>r.m))];
- let body='';months.forEach(m=>{const rs=rows.filter(r=>r.m==m);rs.forEach((r,i)=>{body+=`<tr>${i==0?`<td class="mon" rowspan="${rs.length}">${MON[m]}</td>`:''}<td class="num">${r.d}</td><td>${esc(r.fr)}</td><td class="num">${kgf(r.kg)}</td><td>${r.car?`<span class="car">${esc(r.car)}</span>`:''}</td><td class="rate">${rate(r)}</td><td class="num">${r.rkg!=null?nf(r.rkg):''}</td><td class="muted">${esc(r.note)}${/терминал|\/|–/.test(addr)&&r.to!=addr?`${r.note?' · ':''}в чате: ${esc(r.to)}`:''}</td></tr>`})});
- return `<details class="card"><summary><h3>${esc(addr)}</h3><span class="meta">${rows.length} ставок · ${months.map(m=>MON[m]).join(', ')}</span></summary><div class="tw"><table><tr><th>Месяц</th><th>Дата</th><th>Откуда</th><th>Вес</th><th>Перевозчик</th><th>Ставка, тыс ₽</th><th>₽/кг</th><th>Комментарий</th></tr>${body}</table></div></details>`;
+ const months=[...new Set(rows.map(r=>r.m))].sort((a,b)=>a-b);
+ const keys=[];const K={};rows.forEach(r=>{const k=r.fr+'|'+r.kg;if(!K[k]){K[k]=[];keys.push(k)}K[k].push(r)});
+ keys.sort((a,b)=>K[a][0].kg-K[b][0].kg||K[a][0].fr.localeCompare(K[b][0].fr,'ru'));
+ const mx='<table class="mx"><tr><th>Откуда · вес</th>'+months.map(m=>`<th>${MON[m]}</th>`).join('')+'</tr>'+keys.map(k=>{const rs=K[k];return `<tr><td class="k">${kgf(rs[0].kg)}<small>${esc(rs[0].fr)}</small></td>`+months.map(m=>{const c=rs.filter(r=>r.m==m);return c.length?`<td>${c.map(q).join('')}</td>`:'<td class="e">·</td>'}).join('')+'</tr>'}).join('')+'</table>';
+ let body='';months.forEach(m=>{const rs=rows.filter(r=>r.m==m);rs.forEach((r,i)=>{body+=`<tr>${i==0?`<td class="mon" rowspan="${rs.length}">${MON[m]}</td>`:''}<td class="num">${r.d}</td><td>${esc(r.mgr)}</td><td>${esc(r.fr)}</td><td class="num">${kgf(r.kg)}</td><td>${r.car?`<span class="car">${esc(r.car)}</span>`:''}</td><td class="rate">${rate(r)}</td><td class="muted">${esc(r.note)}${/терминал|\/|–/.test(addr)&&r.to!=addr?`${r.note?' · ':''}в чате: ${esc(r.to)}`:''}</td></tr>`})});
+ return `<details class="card"><summary><h3>${esc(addr)}</h3><span class="meta">${rows.length} ставок · ${months.map(m=>MON[m]).join(', ')}</span></summary><div class="tw">${mx}</div><details class="det"><summary>Подробно списком (менеджер, комментарии)</summary><div class="tw"><table><tr><th>Месяц</th><th>Дата</th><th>Менеджер</th><th>Откуда</th><th>Вес</th><th>Перевозчик</th><th>Ставка, тыс ₽</th><th>Комментарий</th></tr>${body}</table></div></details></details>`;
 }
 function draw(){
  const q=$('#q').value.toLowerCase().trim(),fo=$('#fo').value,fm=$('#fm').value=='1',so=$('#sort').value;
