@@ -37,9 +37,9 @@ table{border-collapse:collapse;width:100%;font-size:13px}
 th{background:#1f3a5f;color:#fff;text-align:left;padding:6px 8px;font-weight:600;white-space:nowrap;position:sticky;top:0;z-index:2}
 td{padding:6px 8px;border-top:1px solid var(--line);vertical-align:top}
 .tw{overflow:auto;max-height:78vh;border:1px solid var(--line);border-radius:10px}
-.big td.a{position:sticky;left:0;background:var(--surface);z-index:1;min-width:230px;font-weight:600}
+.big td.a{position:sticky;left:0;background:var(--surface);z-index:1;font-weight:600}
 .big td.a small{display:block;font-weight:400;color:var(--muted)}
-.big td.c{min-width:150px}.big .ln{display:block;font-size:12px;margin-bottom:3px;white-space:nowrap}
+.big td.c{min-width:150px}.big tr.ah td{background:var(--sel);color:var(--navy);font-size:14px;padding-top:10px;position:static}.big td.wk{font-weight:600;min-width:90px;white-space:nowrap}.big td.a.wk{min-width:90px}.big .ln{display:block;font-size:12px;margin-bottom:3px;white-space:nowrap}
 .big .ln i{font-style:normal;color:var(--muted)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
 .tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}
@@ -60,13 +60,7 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:20px}
 <p>Все расчёты из чата «Стоимость доставки» с 1 мая по 4 декабря 2026. Ставки в тыс ₽, как давали в чате: «43–47» = от 43 до 47. «Машина» = отдельная машина, ТК не названа. · <a href="stavki-dostavki-2026.xlsx" download>Скачать Excel</a> · <a href="../">← Сводка цен</a></p>
 </header>
 <main>
-<div class="views" id="views">
-<button data-v="1"><b>1. Месяцы колонками</b><span>Выбрал адрес — месяцы рядом</span></button>
-<button data-v="2"><b>2. Общая таблица</b><span>Все адреса × месяцы</span></button>
-<button data-v="3"><b>3. Плитки адресов</b><span>Каждый адрес — карточка</span></button>
-<button data-v="4"><b>4. Лента по датам</b><span>Выбрал адрес — история по дням</span></button>
-<button data-v="5"><b>5. ТК × месяцы</b><span>Выбрал адрес — кто сколько давал</span></button>
-</div>
+
 <div class="bar">
 <input id="q" placeholder="Найти адрес, город, ТК…">
 <select id="fo"><option value="">Откуда: все</option></select>
@@ -88,7 +82,7 @@ const car=r=>SH[r.car]||r.car||'—';
 const ord=r=>r.m*100+ +r.d.slice(0,2);
 const tip=r=>esc(`${r.d} · ${r.mgr} · ${r.fr} · ${kgf(r.kg)} · ${r.car||'—'}${r.note?' · '+r.note:''}`);
 [...new Set(DATA.map(r=>r.org))].sort().forEach(o=>$('#fo').insertAdjacentHTML('beforeend',`<option>${esc(o)}</option>`));
-let view=+(localStorage.getItem('dv-view')||1),cur=null;
+let view=2,cur=null;
 function groups(){const q=$('#q').value.toLowerCase().trim(),fo=$('#fo').value,fm=$('#fm').value=='1';const G={};
  DATA.forEach(r=>{if(fo&&r.org!=fo)return;(G[r.addr]=G[r.addr]||[]).push(r)});
  return Object.keys(G).filter(a=>(!fm||new Set(G[a].map(r=>r.m)).size>1)&&(!q||(a+' '+G[a].map(r=>[r.fr,r.car,r.to].join(' ')).join(' ')).toLowerCase().includes(q)))
@@ -104,15 +98,17 @@ function v4(a,rs){let h=`<h2>${esc(a)}</h2>`,pm=0;const byD={};rs.forEach(r=>(by
 function v5(a,rs){const ms=months(rs);const cars=[...new Set(rs.map(r=>r.car||'—'))].sort();
  return `<h2>${esc(a)}</h2><div class="tw"><table class="big"><tr><th>Перевозчик</th>${ms.map(m=>`<th>${MON[m]}</th>`).join('')}</tr>${cars.map(c=>`<tr><td class="a">${esc(c)}</td>${ms.map(m=>{const x=rs.filter(r=>(r.car||'—')==c&&r.m==m);return x.length?`<td class="c">${x.map(r=>`<span class="ln" title="${tip(r)}"><b>${rate(r)}</b> <i>${kgf(r.kg)} · ${r.d}</i></span>`).join('')}</td>`:'<td class="e">·</td>'}).join('')}</tr>`).join('')}</table></div>`}
 function v2(gs){const ms=[5,6,7,8,9,10,11,12];
- return `<div class="tw"><table class="big"><tr><th>Адрес</th>${ms.map(m=>`<th>${MON[m]}</th>`).join('')}</tr>${gs.map(([a,rs])=>`<tr><td class="a">${esc(a)}<small>${rs.length} ставок</small></td>${ms.map(m=>{const x=rs.filter(r=>r.m==m);return x.length?`<td class="c">${x.map(r=>`<span class="ln" title="${tip(r)}">${kgf(r.kg)} <b>${rate(r)}</b> <i>${esc(car(r))}</i></span>`).join('')}</td>`:'<td class="e">·</td>'}).join('')}</tr>`).join('')}</table></div>`}
+ return `<div class="tw"><table class="big"><tr><th>Адрес · вес</th>${ms.map(m=>`<th>${MON[m]}</th>`).join('')}</tr>${gs.map(([a,rs])=>{
+  const ws=[...new Set(rs.map(r=>r.kg))].sort((x,y)=>(x??1e9)-(y??1e9));
+  return `<tr class="ah"><td class="a" colspan="${ms.length+1}">${esc(a)} <small style="display:inline">· ${rs.length} ставок</small></td></tr>`+ws.map(w=>`<tr><td class="a wk">${kgf(w)}</td>${ms.map(m=>{const x=rs.filter(r=>r.m==m&&r.kg==w);return x.length?`<td class="c">${x.map(r=>`<span class="ln" title="${tip(r)}"><b>${rate(r)}</b> <i>${esc(car(r))} · ${esc(r.fr.replace(/^СПб, /,'СПб ').replace(/^МО, /,''))}</i></span>`).join('')}</td>`:'<td class="e">·</td>'}).join('')}</tr>`).join('')}).join('')}</table></div>`}
 function v3(gs){return `<div class="tiles">${gs.map(([a,rs])=>`<div class="tile"><h3>${esc(a)}</h3><div class="meta">${rs.length} ставок · ${months(rs).map(m=>MON[m]).join(', ')}</div><table>${months(rs).map(m=>`<tr class="ms"><td colspan="4">${MON[m]}</td></tr>`+rs.filter(r=>r.m==m).map(r=>`<tr title="${tip(r)}"><td>${r.d}</td><td>${kgf(r.kg)}</td><td>${esc(car(r))}</td><td class="r">${rate(r)}</td></tr>`).join('')).join('')}</table></div>`).join('')}</div>`}
-function draw(){[...$('#views').children].forEach(b=>b.classList.toggle('on',+b.dataset.v==view));
+function draw(){
  const gs=groups();let h='';
  if(!gs.length)h='<p class="muted">Ничего не найдено</p>';
  else if(view==2)h=v2(gs);else if(view==3)h=v3(gs);
  else{const s=side(gs);const g=gs.find(x=>x[0]==cur);h=`<div class="lay">${s}<div class="panel">${(view==1?v1:view==4?v4:v5)(g[0],g[1])}</div></div>`}
- $('#out').innerHTML=h+`<p class="muted" style="font-size:12px">Адресов: ${gs.length}. Наведите на ставку — увидите менеджера и комментарий.</p>`;}
-$('#views').onclick=e=>{const b=e.target.closest('button');if(!b)return;view=+b.dataset.v;localStorage.setItem('dv-view',view);draw()};
+ $('#out').innerHTML=h+`<p class="muted" style="font-size:12px">Адресов: ${gs.length}. Внутри адреса строки идут по весу, от меньшего к большему. В ячейке: ставка, ТК, откуда. Наведите на ставку — увидите дату, менеджера и комментарий.</p>`;}
+
 $('#out').onclick=e=>{const d=e.target.closest('.side div');if(!d)return;cur=d.dataset.a;draw()};
 ['#q','#fo','#fm'].forEach(s=>$(s).addEventListener('input',draw));
 draw();
