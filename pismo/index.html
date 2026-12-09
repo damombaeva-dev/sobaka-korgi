@@ -466,7 +466,6 @@ function build(){
   });
   const head=th(hdr(COLS[0].n)+under.map(k=>' / '+esc(COLS[k].n)).join(''))+shown.map(k=>th(hdr(COLS[k].n),'center')).join('');
   const notes=[];
-  if(COLS.some(c=>/приход/i.test(c.n)))notes.push('Дата прихода — в порт Санкт-Петербурга.');
   if($('dRate').value)notes.push(`Стоимость в рублях рассчитана <span style="color:${COPD};font-weight:bold;">по курсу ЦБ РФ на ${ru($('dRate').value)}</span>.`);
   const contact=(lbl,val,href,accent)=>val?`<tr><td style="${F}font-size:13px;line-height:21px;color:${GREY};padding-right:12px;">${lbl}</td><td style="${F}font-size:13px;line-height:21px;"><a href="${esc(href)}" style="color:${accent?COPD:TXT};text-decoration:none;${accent?'font-weight:bold;':''}">${esc(val)}</a></td></tr>`:'';
   const site=T.site||'',siteLbl=T.siteLabel||site.replace(/^https?:\/\//,'').replace(/\/$/,'');
