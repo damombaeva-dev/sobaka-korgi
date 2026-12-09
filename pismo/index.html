@@ -48,6 +48,12 @@ input.i:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(-
 .msg.ok{display:block;background:var(--ok-bg);color:var(--ok)}
 .msg.bad{display:block;background:var(--bad-bg);color:var(--bad)}
 .hint{font-size:13px;color:var(--muted);margin:6px 0 0}
+.autosw{display:flex;align-items:center;gap:8px;margin:12px 0 2px;font-weight:600;cursor:pointer}
+.autosw input{flex:none;width:18px;height:18px;padding:0;accent-color:var(--accent);margin:0}
+.autosw span{flex:1;line-height:1.3}
+.rate{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+.rate[hidden]{display:none}
+table.ed td div.auto{color:var(--muted);background:var(--chip);cursor:default}
 .tblw{overflow-x:auto}
 table.ed{width:100%;border-collapse:collapse;font-size:13px}
 table.ed th{text-align:left;font-weight:600;color:var(--muted);border-bottom:1px solid var(--line);padding:6px 6px;white-space:nowrap}
@@ -126,10 +132,16 @@ table.ed td.x button{border:0;background:none;color:var(--muted);font-size:16px;
       <div><label class="f" for="dLetter">Дата котировок</label><input class="i" id="dLetter" type="date"></div>
       <div><label class="f" for="dRate">Курс ЦБ на</label><input class="i" id="dRate" type="date"></div>
     </div>
+    <label class="autosw"><input type="checkbox" id="autoRub"><span>Автоматически считать по курсу</span></label>
+    <div class="rate" id="rateBox" hidden>
+      <div><label class="f" for="rateUsd">Курс доллара, руб. (можно поправить вручную)</label><input class="i" id="rateUsd" inputmode="decimal" placeholder="83,7995"></div>
+      <button class="btn" type="button" id="rateLoad">Взять курс ЦБ</button>
+    </div>
+    <div class="msg" id="rateMsg"></div>
     <label class="f" for="mTitle">Заголовок письма</label><input class="i" id="mTitle">
     <label class="f" for="mName">Менеджер (подпись)</label><input class="i" id="mName" placeholder="Фамилия Имя">
     <label class="f" for="mMob">Мобильный телефон</label><input class="i" id="mMob" placeholder="+7 (900) 000-00-00">
-    <p class="hint">Курс ЦБ: если дата пустая, строки про курс в письме не будет. Имя и телефон запоминаются в этом браузере.</p>
+    <p class="hint">Курс ЦБ: если дата пустая, строки про курс в письме не будет. Если включить «Автоматически считать по курсу», руб./кг = $/кг × курс ЦБ на выбранную дату, до 2 знаков после запятой; выключено — рубли вводятся руками. Имя и телефон запоминаются в этом браузере.</p>
   </div>
 
   <div class="card">
@@ -207,6 +219,65 @@ $('tplFile').onchange=async e=>{
 for(const [id,k] of [['mName','pismo_name'],['mMob','pismo_mob']]){const v=LS.get(k);if(v)$(id).value=v;$(id).addEventListener('input',()=>{LS.set(k,$(id).value);render()})}
 $('dLetter').value=iso(new Date());$('dRate').value=iso(new Date());
 $('dLetter').addEventListener('input',render);$('dRate').addEventListener('input',render);
+
+/* ---------- автоматический расчёт рублей по курсу ЦБ ---------- */
+/* Курс берётся из JSON-зеркала официальных курсов ЦБ РФ (cbr-xml-daily.ru): те же цифры, что на audit-it.ru/currency,
+   но этот источник разрешает запросы со страниц других сайтов (CORS), а audit-it — нет. */
+const num=s=>{s=String(s==null?'':s).replace(/[$\s\u00a0\u202f₽]|руб\.?/gi,'').replace(',','.');const m=s.match(/^-?\d+(\.\d+)?/);return m?parseFloat(m[0]):NaN};
+const fmt2=x=>{const [a,b]=(Math.round((x+Number.EPSILON)*100)/100).toFixed(2).split('.');return a.replace(/\B(?=(\d{3})+(?!\d))/g,' ')+','+b};
+let RATE_SRC='';
+function isAuto(){return $('autoRub').checked}
+function autoCols(){
+  if(!isAuto())return null;
+  const u=COLS.findIndex((c,i)=>i>0&&/\$|usd|долл/i.test(c.n)),r=COLS.findIndex((c,i)=>i>0&&/руб|₽/i.test(c.n));
+  return u>0&&r>0&&u!==r?{u,r}:null;
+}
+function autoCalc(){
+  const ac=autoCols();if(!ac)return;
+  const rate=num($('rateUsd').value);if(!(rate>0))return;
+  ROWS.forEach((row,ri)=>{
+    const u=num(row[ac.u]);if(!isFinite(u))return;
+    const v=fmt2(u*rate)+' руб.';if(row[ac.r]===v)return;row[ac.r]=v;
+    const dv=document.querySelector('#ed div[data-r="'+ri+'"][data-c="'+ac.r+'"]');if(dv)dv.textContent=v;
+  });
+}
+function sayR(t,kind){const m=$('rateMsg');m.textContent=t;m.className='msg '+(kind||'')}
+async function cbrJson(url){const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw r.status;return r.json()}
+async function loadRate(){
+  if(!$('dRate').value){$('dRate').value=iso(new Date())}
+  const want=$('dRate').value;
+  sayR('Загружаю курс ЦБ на '+ru(want)+'…','ok');
+  try{
+    const last=await cbrJson('https://www.cbr-xml-daily.ru/daily_json.js');
+    let j=last;const lastD=last.Date.slice(0,10);
+    if(want<lastD){
+      j=null;const d=new Date(want+'T12:00:00');
+      for(let k=0;k<12&&!j;k++){const y=d.getFullYear(),m=pad(d.getMonth()+1),dd=pad(d.getDate());
+        try{j=await cbrJson('https://www.cbr-xml-daily.ru/archive/'+y+'/'+m+'/'+dd+'/daily_json.js')}catch(e){d.setDate(d.getDate()-1)}}
+      if(!j)throw 'нет данных';
+    }
+    const v=j.Valute.USD.Value,setD=j.Date.slice(0,10);
+    $('rateUsd').value=String(v).replace('.',',');RATE_SRC='cbr';
+    if(want>lastD){$('dRate').value=lastD}
+    const shown=$('dRate').value;
+    sayR('Курс ЦБ РФ на '+ru(shown)+': 1 $ = '+String(v).replace('.',',')+' руб'+(setD!==shown?'. (установлен ЦБ на '+ru(setD)+')':'')+'. Рубли пересчитаны.','ok');
+  }catch(e){
+    RATE_SRC='';sayR('Не удалось загрузить курс ЦБ. Введите курс вручную в поле выше — рубли пересчитаются.','bad');
+  }
+  LS.set('pismo_rate',$('rateUsd').value);
+  drawRows();changed();
+}
+function setAuto(on,fetchRate){
+  $('autoRub').checked=on;$('rateBox').hidden=!on;LS.set('pismo_auto',on?'1':'0');
+  if(!on){sayR('','');drawRows();changed();return}
+  if(!autoCols())sayR('Для расчёта нужны столбцы со словами «$» и «руб.» в названии (как в шаблоне котировок).','bad');
+  if(fetchRate)loadRate();else{drawRows();changed()}
+}
+$('autoRub').onchange=()=>setAuto($('autoRub').checked,true);
+$('rateLoad').onclick=loadRate;
+$('rateUsd').addEventListener('input',()=>{RATE_SRC='manual';LS.set('pismo_rate',$('rateUsd').value);
+  const r=num($('rateUsd').value);sayR(r>0?'Курс введён вручную: 1 $ = '+$('rateUsd').value+' руб. Рубли пересчитаны.':'Введите курс числом, например 83,7995',r>0?'ok':'bad');changed()});
+$('dRate').addEventListener('change',()=>{if(isAuto()&&$('dRate').value)loadRate()});
 
 /* ---------- сообщения ---------- */
 function say(t,kind){const m=$('msg');m.textContent=t;m.className='msg '+kind}
@@ -293,7 +364,7 @@ function editable(dv,val,on){
   dv.textContent=val;dv.oninput=()=>on(dv.textContent.replace(/\s+/g,' ').trim());
 }
 function btnX(t,txt,f){const b=document.createElement('button');b.type='button';b.className='xb';b.title=t;b.setAttribute('aria-label',t);b.textContent=txt;b.onclick=f;return b}
-function changed(){saveTable();render()}
+function changed(){autoCalc();saveTable();render()}
 function drawRows(){
   norm();
   const hr=$('edHead');hr.innerHTML='';
@@ -315,7 +386,11 @@ function drawRows(){
   const tb=$('ed').tBodies[0];tb.innerHTML='';
   ROWS.forEach((row,ri)=>{
     const tr=document.createElement('tr');
-    COLS.forEach((c,ci)=>{const td=document.createElement('td');const dv=document.createElement('div');dv.dataset.r=ri;dv.dataset.c=ci;editable(dv,row[ci]||'',v=>{row[ci]=v;changed()});td.appendChild(dv);tr.appendChild(td)});
+    const ac=autoCols();
+    COLS.forEach((c,ci)=>{const td=document.createElement('td');const dv=document.createElement('div');dv.dataset.r=ri;dv.dataset.c=ci;
+      if(ac&&ci===ac.r){dv.className='auto';dv.title='Считается автоматически по курсу';dv.textContent=row[ci]||''}
+      else editable(dv,row[ci]||'',v=>{row[ci]=v;changed()});
+      td.appendChild(dv);tr.appendChild(td)});
     const x=document.createElement('td');x.className='x';x.appendChild(btnX('Удалить строку','×',()=>{ROWS.splice(ri,1);drawRows();changed()}));tr.appendChild(x);
     tb.appendChild(tr);
   });
@@ -348,7 +423,7 @@ async function handle(file){
     const res=await readDocx(file);
     COLS=res.cols;ROWS=res.rows;
     if(res.rate){const y=res.rate.y||new Date().getFullYear();const s=y+'-'+pad(res.rate.m)+'-'+pad(res.rate.d);$('dRate').value=s;$('dLetter').value=s}
-    drawRows();changed();
+    drawRows();changed();if(isAuto())loadRate();
     say('Прочитано строк: '+ROWS.length+(res.rate?' · курс ЦБ на '+ru($('dRate').value):''),'ok');
   }catch(e){say(e.message||'Не получилось прочитать файл','bad')}
 }
@@ -568,7 +643,11 @@ $('svName').addEventListener('keydown',e=>{if(e.key==='Enter')$('svSave').click(
 
 $('mTitle').placeholder=(TPL&&TPL.title)||'Котировки на масложировую продукцию';
 $('mTitle').addEventListener('input',render);
-loadTpl();loadTable();drawRows();refresh();render();
+loadTpl();loadTable();
+if(LS.get('pismo_rate'))$('rateUsd').value=LS.get('pismo_rate');
+if(LS.get('pismo_auto')==='1'){$('autoRub').checked=true;$('rateBox').hidden=false}
+drawRows();refresh();render();
+if(isAuto())loadRate();
 })();
 </script>
 </body>
