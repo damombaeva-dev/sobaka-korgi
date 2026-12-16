@@ -59,6 +59,8 @@ a{color:var(--accent)}
 .chk input{accent-color:var(--accent);width:16px;height:16px}
 .sum{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--muted);padding-block:2px 6px}
 .sum b{color:var(--text)}
+.sum .mf b{color:var(--ok);font-size:15px}.sum .mf.neg b{color:var(--bad,#c2413b)}
+.cm{font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 6px;margin-right:6px;vertical-align:1px}
 .sup{--c:#6b7a71;--ct:color-mix(in srgb,var(--c) 9%,var(--bg));--cn:var(--c);margin-top:20px;background:var(--ct);border:1px solid color-mix(in srgb,var(--c) 30%,var(--line));border-left:6px solid var(--c);border-radius:14px;padding:0 12px 12px}
 :root[data-pal="dark"] .sup{--ct:color-mix(in srgb,var(--c) 14%,var(--bg));--cn:color-mix(in srgb,var(--c) 55%,#fff)}
 .suph{position:sticky;top:var(--toph,110px);z-index:5;display:flex;align-items:center;gap:10px;width:calc(100% + 24px);margin:0 -12px;text-align:left;border:0;background:var(--ct);padding:10px 12px;border-radius:0 12px 0 0;border-bottom:1px solid color-mix(in srgb,var(--c) 30%,var(--line))}
@@ -374,7 +376,7 @@ function renderTabs(){
 $("tabs").addEventListener("click",e=>{const b=e.target.closest(".tab");if(!b)return;cur=b.dataset.t;ls.set("ost-tab",cur);renderTabs();renderMgrs();render();window.scrollTo({top:0})});
 
 function renderMgrs(){
-  const set=new Set();DATA.forEach(t=>t.sups.forEach(s=>s.items.forEach(p=>p.rows.forEach(r=>{if(r.mgr)set.add(r.mgr)}))));
+  const set=new Set();DATA.forEach(t=>t.sups.forEach(s=>s.items.forEach(p=>{p.rows.forEach(r=>{if(r.mgr)set.add(r.mgr)});p.blocks.forEach(b=>set.add(b.name))})));
   const list=[...set].sort((a,b)=>a.localeCompare(b,"ru"));
   if(mgr&&!set.has(mgr))mgr="";
   $("mgrs").innerHTML=[["","Все менеджеры"],...list.map(m=>[m,m])].map(([k,l])=>`<button type="button" class="seg" data-m="${esc(k)}" aria-pressed="${k===mgr}">${esc(l)}</button>`).join("");
@@ -411,23 +413,40 @@ function shipCell(b){
 }
 function hl(s){return esc(s)}
 
+/* родительный падеж для «Свободно у Анны» */
+function gen(n){n=String(n);return /[гкхжшчщ]а$/i.test(n)?n.slice(0,-1)+"и":/а$/i.test(n)?n.slice(0,-1)+"ы":/я$/i.test(n)?n.slice(0,-1)+"и":n}
+/* выбран менеджер: его доля в спецификации (блок Анна/Ольга) или общий неразделённый остаток */
+function mgrView(p){
+  if(!mgr)return {fv:p.free,own:false,common:false};
+  const k=p.blocks.findIndex(b=>b.name===mgr);
+  if(k>=0)return {fv:p.blocks[k].free,own:true,common:false,k};
+  if(!p.blocks.length)return {fv:p.free,own:false,common:true};
+  return {fv:null,own:false,common:false};
+}
 function filterProd(p){
-  if(st.free&&!(p.free>0))return null;
+  const mv=mgrView(p);
+  if(st.free&&!(mv.fv>0))return null;
   let rows=p.rows;
   if(st.hide)rows=rows.filter(r=>r.rank===2);
-  if(mgr){rows=rows.filter(r=>r.mgr===mgr);if(!rows.length&&!p.rows.some(r=>r.mgr===mgr&&!(st.hide&&r.rank<2)))return null}
+  if(mgr){
+    const mine=r=>r.mgr===mgr||(mv.own&&r.blk===mv.k);
+    rows=rows.filter(mine);
+    const hasRows=p.rows.some(r=>mine(r)&&!(st.hide&&r.rank<2));
+    // показываем: его доли (даже без броней), его брони и общий свободный остаток неразделённых спецификаций
+    if(!rows.length&&!hasRows&&!mv.own&&!(mv.common&&p.free>0))return null;
+  }
   if(st.q){
     const inHead=(p.head+" "+p.sup).toLowerCase().includes(st.q)||p.notes.join(" ").toLowerCase().includes(st.q);
     const hits=rows.filter(r=>(r.client+" "+r.terms+" "+r.res+" "+r.mgr).toLowerCase().includes(st.q));
     if(!inHead&&!hits.length)return null;
-    return {p,rows,hits:new Set(inHead?[]:hits)};
+    return {p,rows,hits:new Set(inHead?[]:hits),...mv};
   }
-  return {p,rows,hits:new Set()};
+  return {p,rows,hits:new Set(),...mv};
 }
 
 function card(f,flash){
   const p=f.p;
-  const tot=p.total||0,freeV=p.free;
+  const own=f.own,tot=(own?p.blocks[f.k].plan:p.total)||0,freeV=mgr?f.fv:p.free;
   const pctB=tot>0?Math.min(100,Math.max(0,(tot-(freeV??0))/tot*100)):0;
   const fc=freeV==null?"":freeV<0?" neg":freeV===0?" zero":"";
   const rest=p.rest?esc(p.rest).replace(/(себестоимость[^·]*)/i,"<b>$1</b>"):"";
@@ -436,7 +455,7 @@ function card(f,flash){
   }</tbody></table>`:`<div class="nobk">Броней нет</div>`;
   return `<article class="card${flash?" flash":""}">
     <div class="ch"><div><div class="sl">${esc(shortSup(p.sup))}</div><h3>${esc(p.name)}</h3>${rest?`<div class="meta">${rest}</div>`:""}</div>
-      <div class="nums"><div><small>Объём</small><span>${fmt(p.total)}</span></div><div><small>В брони</small><span>${fmt(p.booked)}</span></div><div class="free${fc}"><small>Свободно</small><span>${fmt(freeV)}</span></div></div></div>
+      <div class="nums"><div><small>Объём${own?" "+esc(gen(mgr)):""}</small><span>${fmt(own?p.blocks[f.k].plan:p.total)}</span></div><div><small>В брони</small><span>${fmt(own?p.blocks[f.k].booked:p.booked)}</span></div><div class="free${fc}"><small>${mgr&&own?"Свободно у "+esc(gen(mgr)):mgr&&f.common?"Свободно (общее)":"Свободно"}</small><span>${fmt(freeV)}</span></div></div></div>
     ${p.blocks&&p.blocks.length?`<div class="ltc">${lights(p)}</div>`:""}
     ${tot>0?`<div class="bar" title="Забронировано ${Math.round(pctB)}%"><i style="width:${pctB}%"></i></div>`:""}
     ${body}
@@ -454,8 +473,9 @@ function xlTable(items,t,s,changed){
   let h=`<div class="xlw"><table class="xl"><colgroup><col style="width:92px"><col style="width:21%"><col style="width:100px"><col style="width:150px"><col style="width:120px"><col><col style="width:100px"></colgroup><thead><tr><th class="n">Остаток</th><th>Клиент</th><th class="n">Кол-во, кг</th><th>Бронь</th><th>Отгрузка</th><th>Условия</th><th>Менеджер</th></tr></thead>`;
   items.forEach(f=>{
     const p=f.p,fl=changed&&changed.has(t.name+"|"+s.name+"|"+p.head);
-    const fc=p.free==null?"":p.free<0?" neg":p.free===0?" zero":"";
-    h+=`<tbody class="${fl?"flash":""}"><tr class="ph"><td colspan="7">${p.blocks.length?`<div class="ltm">${lights(p)}</div>`:""}<div class="phi"><span><b>${esc(p.name)}</b>${p.rest?` <span class="pm">${esc(p.rest)}</span>`:""}</span><span class="pf${fc}">${lights(p)}Свободно: <b>${fmt(p.free)}</b></span></div></td></tr>`;
+    const fv=mgr?f.fv:p.free,fc=fv==null?"":fv<0?" neg":fv===0?" zero":"";
+    const fl2=mgr&&f.own?"Свободно у "+esc(gen(mgr)):mgr&&f.common?`<span class="cm" title="Спецификация не разделена между менеджерами">общий</span>Свободно`:"Свободно";
+    h+=`<tbody class="${fl?"flash":""}"><tr class="ph"><td colspan="7">${p.blocks.length?`<div class="ltm">${lights(p)}</div>`:""}<div class="phi"><span><b>${esc(p.name)}</b>${p.rest?` <span class="pm">${esc(p.rest)}</span>`:""}</span><span class="pf${fc}">${lights(p)}${fl2}: <b>${fmt(fv)}</b></span></div></td></tr>`;
     const groups=p.blocks.length?[-1,...p.blocks.map((_,k)=>k)].map(k=>[k,f.rows.filter(b=>b.blk===k)]).filter(([k,rs])=>k>=0&&!(mgr&&p.blocks[k].name!==mgr&&!rs.length)||rs.length):[[null,f.rows]];
     groups.forEach(([k,rs])=>{
       const bl=k!=null&&k>=0?p.blocks[k]:null;
@@ -465,31 +485,31 @@ function xlTable(items,t,s,changed){
       h+=`<tr class="${cx?"cx":""}${b.done?" done":""}${b.lastDone&&!st.hide?" dl":""}${f.hits.has(b)?" hit":""}"><td class="n bal">${fmt(b.bal)}</td><td class="c">${esc(b.client)}</td><td class="n">${fmt(b.q)}</td><td>${esc(b.res)}</td><td class="st">${b.ship instanceof Date?`<span class="dt">✓ ${esc(ddmm(b.ship))}</span>`:esc(b.shipT)}</td><td>${esc(b.terms)}</td><td class="mgr">${esc(b.mgr)}</td></tr>`;
     });
     });
-    h+=`<tr class="pt"><td class="n${fc}"><b>${fmt(p.free)}</b></td><td colspan="6">${p.notes.map(n=>`<span class="nt">${esc(n)}</span>`).join("")}</td></tr></tbody>`;
+    h+=`<tr class="pt"><td class="n${fc}"><b>${fmt(fv)}</b></td><td colspan="6">${p.notes.map(n=>`<span class="nt">${esc(n)}</span>`).join("")}</td></tr></tbody>`;
   });
   return h+`</table></div>`;
 }
 function renderMonth(t,changed,showTitle){
-  let html="",cnt=0,free=0,bk=0;
+  let html="",cnt=0,free=0,bk=0,mk=0,ck=0;
   t.sups.forEach(s=>{
     const items=s.items.map(filterProd).filter(Boolean);
     if(!items.length)return;
-    cnt+=items.length;items.forEach(f=>{if(f.p.free>0)free++;bk+=f.rows.length});
+    cnt+=items.length;items.forEach(f=>{if(f.fv>0)free++;bk+=f.rows.length;if(f.own)mk+=f.fv||0;else if(f.common&&f.fv>0)ck+=f.fv});
     const k=t.name+"|"+s.name;
     const col=collapsed.has(s.name)&&!st.q;
     html+=`<section class="sup${col?" col":""}" style="--c:${supColor(s.name)}"><button type="button" class="suph" data-k="${esc(s.name)}" aria-expanded="${!col}"><span class="car">▾</span><h2>${esc(shortSup(s.name))}${shortSup(s.name)!==s.name?` <span class="sd">${esc(s.name.slice(shortSup(s.name).length).trim())}</span>`:""}</h2><small>${items.length} поз.</small></button><div class="cards">${st.view==="xl"?xlTable(items,t,s,changed):items.map(f=>card(f,changed&&changed.has(t.name+"|"+s.name+"|"+f.p.head))).join("")}</div></section>`;
   });
   if(showTitle&&html)html=`<div class="mon"><h2>${esc(t.name)}</h2>${html}</div>`;
-  return {html,cnt,free,bk};
+  return {html,cnt,free,bk,mk,ck};
 }
 
 function render(changed){
   if(!DATA)return;
   const months=st.all&&st.q?DATA:DATA.filter(t=>t.name===cur);
-  let html="",cnt=0,free=0,bk=0;
-  months.forEach(t=>{const r=renderMonth(t,changed,months.length>1);html+=r.html;cnt+=r.cnt;free+=r.free;bk+=r.bk});
+  let html="",cnt=0,free=0,bk=0,mk=0,ck=0;
+  months.forEach(t=>{const r=renderMonth(t,changed,months.length>1);html+=r.html;cnt+=r.cnt;free+=r.free;bk+=r.bk;mk+=r.mk;ck+=r.ck});
   $("list").innerHTML=html||`<div class="empty">Ничего не найдено${st.q&&!st.all?". Попробуйте включить «Искать во всех месяцах».":""}</div>`;
-  $("sum").innerHTML=`<span>Позиций: <b>${cnt}</b></span><span>Со свободным объёмом: <b>${free}</b></span><span>Броней: <b>${bk}</b></span>`;
+  $("sum").innerHTML=(mgr?`<span class="mf${mk<0?" neg":""}">Свободно у ${esc(gen(mgr))}: <b>${fmt(mk)} кг</b></span>${ck>0?`<span title="Спецификации, не разделённые между менеджерами">Общий свободный: <b>${fmt(ck)} кг</b></span>`:""}`:"")+`<span>Позиций: <b>${cnt}</b></span><span>Со свободным объёмом: <b>${free}</b></span><span>Броней: <b>${bk}</b></span>`;
   if(changed&&changed.size)setTimeout(()=>document.querySelectorAll(".flash").forEach(c=>c.classList.remove("flash")),2500);
 }
 
